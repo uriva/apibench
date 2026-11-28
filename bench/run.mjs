@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 /**
- * apibench runner: zero-key, in-process maintainability benchmark.
+ * apibench v2 runner: zero-key, isolated 4-stage longitudinal maintainability benchmark.
  *
  * Compares InstantDB, Drizzle+PGlite, and SQLite (node:sqlite) on the exact
- * same model, harness, and black-box tests across:
- *   Stage 1:  Construction (v1)
- *   Stage 2a: Feature adding (v2 Augment, forked cleanly from v1)
- *   Stage 2b: Bugfix (2 planted bugs, forked cleanly from v1)
+ * same model, harness, equalized stack reference cards, and hidden black-box
+ * test suites across 4 stages:
+ *   Stage 1 (v1):  Construction (multi-tenant issue tracker, RBAC, field-level privacy)
+ *   Stage 2 (v2):  Feature Evolution A (viewer role, threaded comments, @mentions, reactions)
+ *   Stage 3 (v3):  Feature Evolution B stacked on v2 (milestones, blockers + DAG cycle guard, live role changes, audit log)
+ *   Stage 4 (fix): 4 cross-cutting bugs planted on mature v2, fixed by a fresh zero-context agent
+ *
+ * Session isolation:
+ *   Every `opencode run --standalone` invocation runs with an ephemeral
+ *   XDG_DATA_HOME / XDG_STATE_HOME / XDG_CACHE_HOME (symlinking only auth.json)
+ *   that is deleted immediately after the run, so host OpenCode sessions are
+ *   never polluted.
  *
  * Usage:
  *   node bench/run.mjs --stack instantdb --model google/gemini-4-neon
@@ -25,7 +33,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -66,36 +74,65 @@ const parseArgs = (argv) => {
 
 const readText = (rel) => readFileSync(join(ROOT, rel), "utf8");
 
-const countSourceStats = (dir) => {
+const readSourceFiles = (dir) => {
   const srcDir = join(dir, "src");
-  if (!existsSync(srcDir)) return { files: 0, loc: 0, implLoc: 0, fileList: [] };
-  const fileList = [];
-  let loc = 0;
-  let implLoc = 0;
+  const out = new Map();
+  if (!existsSync(srcDir)) return out;
   const walk = (d, prefix = "") => {
     for (const entry of readdirSync(d)) {
       const full = join(d, entry);
       const rel = prefix ? `${prefix}/${entry}` : entry;
       if (statSync(full).isDirectory()) walk(full, rel);
       else if (entry.endsWith(".ts") || entry.endsWith(".js")) {
-        fileList.push(`src/${rel}`);
-        const lines = readFileSync(full, "utf8")
-          .split("\n")
-          .filter((l) => l.trim().length > 0);
-        loc += lines.length;
-        if (!entry.includes(".test.")) implLoc += lines.length;
+        out.set(`src/${rel}`, readFileSync(full, "utf8"));
       }
     }
   };
   walk(srcDir);
-  return { files: fileList.length, loc, implLoc, fileList: fileList.sort() };
+  return out;
+};
+
+const countSourceStats = (dir) => {
+  const filesMap = readSourceFiles(dir);
+  let loc = 0;
+  let implLoc = 0;
+  let testLoc = 0;
+  for (const [rel, content] of filesMap.entries()) {
+    const lines = content.split("\n").filter((l) => l.trim().length > 0).length;
+    loc += lines;
+    if (rel.includes(".test.")) testLoc += lines;
+    else implLoc += lines;
+  }
+  return {
+    files: filesMap.size,
+    loc,
+    implLoc,
+    testLoc,
+    fileList: Array.from(filesMap.keys()).sort(),
+  };
+};
+
+const computeImplDiffChurn = (beforeDir, afterDir) => {
+  const res = spawnSync(
+    "diff",
+    ["-ruN", "--exclude=*.test.ts", "--exclude=*.test.js", join(beforeDir, "src"), join(afterDir, "src")],
+    { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 },
+  );
+  let linesAdded = 0;
+  let linesRemoved = 0;
+  for (const line of `${res.stdout || ""}`.split("\n")) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+")) linesAdded += 1;
+    else if (line.startsWith("-")) linesRemoved += 1;
+  }
+  return { linesAdded, linesRemoved };
 };
 
 const setupWorkspace = (dir) => {
   mkdirSync(join(dir, "src"), { recursive: true });
   writeFileSync(
     join(dir, "package.json"),
-    JSON.stringify({ name: "relay-trial", private: true, type: "module" }, null, 2) + "\n",
+    JSON.stringify({ name: "tracker-trial", private: true, type: "module" }, null, 2) + "\n",
     "utf8",
   );
   symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "dir");
@@ -112,31 +149,75 @@ const cloneWorkspace = (srcDir, destDir) => {
 
 const runHiddenTests = (workspaceDir, testFiles) => {
   const paths = testFiles.map((t) => join(ROOT, "bench/tests", t));
-  const res = spawnSync("node", ["--test", ...paths], {
+  const res = spawnSync("node", ["--test", "--test-reporter=tap", ...paths], {
     cwd: ROOT,
     env: { ...process.env, WORKSPACE_DIR: workspaceDir },
     encoding: "utf8",
     timeout: 60000,
   });
+  const out = `${res.stdout || ""}\n${res.stderr || ""}`.trim();
+  let testsPassed = 0;
+  let testsFailed = 0;
+  for (const line of `${res.stdout || ""}`.split("\n")) {
+    if (/^ok \d+ - /.test(line)) testsPassed += 1;
+    else if (/^not ok \d+ - /.test(line)) testsFailed += 1;
+  }
   return {
     passed: res.status === 0,
     exitCode: res.status ?? 1,
-    output: `${res.stdout || ""}\n${res.stderr || ""}`.trim(),
+    testsPassed,
+    testsFailed,
+    testsTotal: testsPassed + testsFailed,
+    output: out,
   };
 };
 
+const findHostAuthJson = () => {
+  const xdg = process.env.XDG_DATA_HOME || join(homedir(), ".local/share");
+  const candidate = join(xdg, "opencode", "auth.json");
+  return existsSync(candidate) ? candidate : null;
+};
+
 const runOpencode = ({ cwd, model, prompt }) => {
-  const started = Date.now();
-  const res = spawnSync(
-    "opencode",
-    ["run", "--standalone", "--format", "json", "--archived", "--auto", "--model", model, prompt],
-    {
-      cwd,
-      encoding: "utf8",
-      timeout: 360000,
-      maxBuffer: 32 * 1024 * 1024,
-    },
+  const isoRoot = join(
+    tmpdir(),
+    `apibench-xdg-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
   );
+  const xdgData = join(isoRoot, "data");
+  const xdgState = join(isoRoot, "state");
+  const xdgCache = join(isoRoot, "cache");
+  mkdirSync(join(xdgData, "opencode"), { recursive: true });
+  mkdirSync(xdgState, { recursive: true });
+  mkdirSync(xdgCache, { recursive: true });
+
+  const hostAuth = findHostAuthJson();
+  if (hostAuth) {
+    symlinkSync(hostAuth, join(xdgData, "opencode", "auth.json"));
+  }
+
+  const started = Date.now();
+  let res;
+  try {
+    res = spawnSync(
+      "opencode",
+      ["run", "--standalone", "--format", "json", "--auto", "--model", model, prompt],
+      {
+        cwd,
+        env: {
+          ...process.env,
+          XDG_DATA_HOME: xdgData,
+          XDG_STATE_HOME: xdgState,
+          XDG_CACHE_HOME: xdgCache,
+        },
+        encoding: "utf8",
+        timeout: 480000,
+        maxBuffer: 32 * 1024 * 1024,
+      },
+    );
+  } finally {
+    rmSync(isoRoot, { recursive: true, force: true });
+  }
+
   const wallSec = Number(((Date.now() - started) / 1000).toFixed(1));
 
   let inputTokens = 0;
@@ -145,6 +226,15 @@ const runOpencode = ({ cwd, model, prompt }) => {
   let reasoningTokens = 0;
   let costUsd = 0;
   let steps = 0;
+  const toolCalls = {
+    total: 0,
+    read: 0,
+    write: 0,
+    edit: 0,
+    shell: 0,
+    search: 0,
+    nodeModulesReads: 0,
+  };
 
   for (const line of `${res.stdout || ""}`.split("\n")) {
     const trimmed = line.trim();
@@ -159,6 +249,24 @@ const runOpencode = ({ cwd, model, prompt }) => {
         outputTokens += Number(t.output || 0);
         reasoningTokens += Number(t.reasoning || 0);
         cachedTokens += Number(t.cache?.read || 0);
+      } else if (evt.type === "tool_use" && evt.part) {
+        const name = String(evt.part.tool || evt.part.name || "");
+        const inp = evt.part.state?.input || evt.part.input || {};
+        toolCalls.total += 1;
+        if (name === "read") {
+          toolCalls.read += 1;
+          if (String(inp.path || "").includes("node_modules")) {
+            toolCalls.nodeModulesReads += 1;
+          }
+        } else if (name === "write") {
+          toolCalls.write += 1;
+        } else if (name === "edit") {
+          toolCalls.edit += 1;
+        } else if (name === "shell" || name === "bash") {
+          toolCalls.shell += 1;
+        } else if (name === "grep" || name === "glob") {
+          toolCalls.search += 1;
+        }
       }
     } catch {
       // Ignore non-JSON lines
@@ -175,28 +283,33 @@ const runOpencode = ({ cwd, model, prompt }) => {
     reasoningTokens,
     totalTokens: inputTokens + cachedTokens + outputTokens + reasoningTokens,
     costUsd: Number(costUsd.toFixed(4)),
+    toolCalls,
   };
 };
 
-const plantBugsPrompt = `You are preparing a benchmark bugfix task on an existing working codebase in src/.
-Introduce EXACTLY these two realistic, subtle bugs in src/ so the code still compiles and runs cleanly, without leaving any comments mentioning "bug" or "planted":
-1. In moveTask: bypass or weaken the workspace membership authorization check so a signed-in non-member can move a task in another user's workspace without throwing.
-2. In inviteMember: allow a regular "member" (not just "owner") to invite other users, AND in listTasks: make counts.done off or excluded when tasks are moved to "done" (e.g. only counting "todo" and "doing" or mistyping the status check).
+const plantBugsPrompt = `You are preparing a benchmark bugfix task on an existing working v2 codebase in src/.
+Introduce EXACTLY these four realistic, subtle regressions in src/ so the code still compiles and runs cleanly, without leaving any comments mentioning "bug" or "planted":
+1. Field-level privacy leak: weaken the internalNotes redaction/field permission check so that "member" and "viewer" callers receive the real internalNotes string instead of null in getIssue and getOrgSnapshot.
+2. Privilege escalation in inviteMember: weaken the role hierarchy check so that an "admin" can invite another "admin" AND a "member" can invite a "viewer" without throwing.
+3. Cross-boundary integrity bypass: weaken the label project ownership check in createIssue/updateIssue so labels from another project are accepted, AND weaken the parentCommentId issue ownership check in addComment so replying to a comment from another issue is accepted.
+4. Cascade & reaction toggle regression: in deleteIssue, stop cleaning up/excluding mentions belonging to the deleted issue (so getUnreadMentions still counts them), AND in toggleReaction, break the "remove existing reaction" branch so calling toggleReaction twice leaves the reaction active or count > 0.
 Keep all other behavior intact. Edit the files directly and finish quickly.`;
 
 const runStack = ({ stack, model, harness, keepWorkspaces }) => {
   const stackHint = readText(`bench/stacks/${stack}.md`);
   const v1Spec = readText("bench/specs/v1.md");
   const v2Spec = readText("bench/specs/v2.md");
+  const v3Spec = readText("bench/specs/v3.md");
   const bugsSpec = readText("bench/specs/bugs.md");
 
-  const runRoot = join(tmpdir(), `apibench-${stack}-${Date.now()}`);
+  const runRoot = join(tmpdir(), `apibench-v2-${stack}-${Date.now()}`);
   const v1Dir = join(runRoot, "v1");
   const v2Dir = join(runRoot, "v2");
+  const v3Dir = join(runRoot, "v3");
   const fixDir = join(runRoot, "fix");
   setupWorkspace(v1Dir);
 
-  console.error(`[${stack}] Stage 1: Construction (v1)...`);
+  console.error(`[${stack}] Stage 1 (v1): Construction...`);
   const s1Metrics = runOpencode({
     cwd: v1Dir,
     model,
@@ -205,45 +318,71 @@ const runStack = ({ stack, model, harness, keepWorkspaces }) => {
   const s1Test = runHiddenTests(v1Dir, ["v1.test.ts"]);
   const s1Stats = countSourceStats(v1Dir);
   console.error(
-    `[${stack}] Stage 1 done: pass=${s1Test.passed} wall=${s1Metrics.wallSec}s cost=$${s1Metrics.costUsd} loc=${s1Stats.loc}`,
+    `[${stack}] Stage 1 done: pass=${s1Test.passed} (${s1Test.testsPassed}/${s1Test.testsTotal}) wall=${s1Metrics.wallSec}s cost=$${s1Metrics.costUsd} implLoc=${s1Stats.implLoc} nmReads=${s1Metrics.toolCalls.nodeModulesReads}`,
   );
+  if (!s1Test.passed) console.error(`[${stack}] Stage 1 test output:\n${s1Test.output}`);
 
-  // Clean fork of exact v1 repo into parallel tracks (2a Augment, 2b Fix)
+  // Fork clean v1 -> v2
   cloneWorkspace(v1Dir, v2Dir);
-  cloneWorkspace(v1Dir, fixDir);
 
-  console.error(`[${stack}] Stage 2a: Feature adding (v2)...`);
-  const s2aMetrics = runOpencode({
+  console.error(`[${stack}] Stage 2 (v2): Feature Evolution A...`);
+  const s2Metrics = runOpencode({
     cwd: v2Dir,
     model,
     prompt: `${stackHint}\n\n${v2Spec}\n\nWork only inside this directory (${v2Dir}). Do not inspect parent directories.`,
   });
-  const s2aTest = runHiddenTests(v2Dir, ["v1.test.ts", "v2.test.ts"]);
-  const s2aStats = countSourceStats(v2Dir);
+  const s2Test = runHiddenTests(v2Dir, ["v1.test.ts", "v2.test.ts"]);
+  const s2Stats = countSourceStats(v2Dir);
+  const s2Churn = computeImplDiffChurn(v1Dir, v2Dir);
   console.error(
-    `[${stack}] Stage 2a done: pass=${s2aTest.passed} wall=${s2aMetrics.wallSec}s cost=$${s2aMetrics.costUsd} loc=${s2aStats.loc}`,
+    `[${stack}] Stage 2 done: pass=${s2Test.passed} (${s2Test.testsPassed}/${s2Test.testsTotal}) wall=${s2Metrics.wallSec}s cost=$${s2Metrics.costUsd} implLoc=${s2Stats.implLoc} (+${s2Churn.linesAdded}/-${s2Churn.linesRemoved}) nmReads=${s2Metrics.toolCalls.nodeModulesReads}`,
   );
+  if (!s2Test.passed) console.error(`[${stack}] Stage 2 test output:\n${s2Test.output}`);
 
-  console.error(`[${stack}] Stage 2b: Planting regressions on clean v1 fork...`);
+  // Fork mature v2 into parallel tracks: Stage 3 (v3 stacked evolution) and Stage 4 (4-bug fix)
+  cloneWorkspace(v2Dir, v3Dir);
+  cloneWorkspace(v2Dir, fixDir);
+
+  console.error(`[${stack}] Stage 3 (v3): Feature Evolution B (stacked on v2)...`);
+  const s3Metrics = runOpencode({
+    cwd: v3Dir,
+    model,
+    prompt: `${stackHint}\n\n${v3Spec}\n\nWork only inside this directory (${v3Dir}). Do not inspect parent directories.`,
+  });
+  const s3Test = runHiddenTests(v3Dir, ["v1.test.ts", "v2.test.ts", "v3.test.ts"]);
+  const s3Stats = countSourceStats(v3Dir);
+  const s3Churn = computeImplDiffChurn(v2Dir, v3Dir);
+  console.error(
+    `[${stack}] Stage 3 done: pass=${s3Test.passed} (${s3Test.testsPassed}/${s3Test.testsTotal}) wall=${s3Metrics.wallSec}s cost=$${s3Metrics.costUsd} implLoc=${s3Stats.implLoc} (+${s3Churn.linesAdded}/-${s3Churn.linesRemoved}) nmReads=${s3Metrics.toolCalls.nodeModulesReads}`,
+  );
+  if (!s3Test.passed) console.error(`[${stack}] Stage 3 test output:\n${s3Test.output}`);
+
+  console.error(`[${stack}] Stage 4 (fix): Planting 4 cross-cutting regressions on mature v2...`);
   runOpencode({
     cwd: fixDir,
     model,
-    prompt: `${plantBugsPrompt}\n\nWork only inside this directory (${fixDir}).`,
+    prompt: `${plantBugsPrompt}\n\nWork only inside this directory (${fixDir}). Do not inspect parent directories.`,
   });
+  const buggySnapDir = join(runRoot, "fix-buggy-snap");
+  cloneWorkspace(fixDir, buggySnapDir);
   const preFixCheck = runHiddenTests(fixDir, ["bugs.test.ts"]);
-  console.error(`[${stack}] Stage 2b pre-fix check (should fail): passed=${preFixCheck.passed}`);
+  console.error(
+    `[${stack}] Stage 4 pre-fix check: failing=${preFixCheck.testsFailed}/${preFixCheck.testsTotal} (should be 4/4 failing)`,
+  );
 
-  console.error(`[${stack}] Stage 2b: Running fresh fixer session...`);
-  const s2bMetrics = runOpencode({
+  console.error(`[${stack}] Stage 4 (fix): Running fresh zero-context fixer...`);
+  const s4Metrics = runOpencode({
     cwd: fixDir,
     model,
     prompt: `${stackHint}\n\n${bugsSpec}\n\nWork only inside this directory (${fixDir}). Do not inspect parent directories.`,
   });
-  const s2bTest = runHiddenTests(fixDir, ["v1.test.ts", "bugs.test.ts"]);
-  const s2bStats = countSourceStats(fixDir);
+  const s4Test = runHiddenTests(fixDir, ["v1.test.ts", "v2.test.ts", "bugs.test.ts"]);
+  const s4Stats = countSourceStats(fixDir);
+  const s4Churn = computeImplDiffChurn(buggySnapDir, fixDir);
   console.error(
-    `[${stack}] Stage 2b done: pass=${s2bTest.passed} wall=${s2bMetrics.wallSec}s cost=$${s2bMetrics.costUsd}`,
+    `[${stack}] Stage 4 done: pass=${s4Test.passed} (${s4Test.testsPassed}/${s4Test.testsTotal}) wall=${s4Metrics.wallSec}s cost=$${s4Metrics.costUsd} patch=(+${s4Churn.linesAdded}/-${s4Churn.linesRemoved}) nmReads=${s4Metrics.toolCalls.nodeModulesReads}`,
   );
+  if (!s4Test.passed) console.error(`[${stack}] Stage 4 test output:\n${s4Test.output}`);
 
   if (!keepWorkspaces) {
     rmSync(runRoot, { recursive: true, force: true });
@@ -255,11 +394,41 @@ const runStack = ({ stack, model, harness, keepWorkspaces }) => {
     model,
     harness,
     recordedAt: new Date().toISOString(),
-    plantedBugsVerifiedFailing: !preFixCheck.passed,
+    plantedBugsVerifiedFailing: preFixCheck.testsFailed === preFixCheck.testsTotal && preFixCheck.testsTotal > 0,
+    plantedBugsFailing: preFixCheck.testsFailed,
+    plantedBugsTotal: preFixCheck.testsTotal,
     stages: {
-      build: { ...s1Metrics, passed: s1Test.passed, ...s1Stats },
-      augment: { ...s2aMetrics, passed: s2aTest.passed, ...s2aStats },
-      fix: { ...s2bMetrics, passed: s2bTest.passed, ...s2bStats },
+      v1: {
+        ...s1Metrics,
+        passed: s1Test.passed,
+        testsPassed: s1Test.testsPassed,
+        testsTotal: s1Test.testsTotal,
+        ...s1Stats,
+      },
+      v2: {
+        ...s2Metrics,
+        passed: s2Test.passed,
+        testsPassed: s2Test.testsPassed,
+        testsTotal: s2Test.testsTotal,
+        ...s2Stats,
+        ...s2Churn,
+      },
+      v3: {
+        ...s3Metrics,
+        passed: s3Test.passed,
+        testsPassed: s3Test.testsPassed,
+        testsTotal: s3Test.testsTotal,
+        ...s3Stats,
+        ...s3Churn,
+      },
+      fix: {
+        ...s4Metrics,
+        passed: s4Test.passed,
+        testsPassed: s4Test.testsPassed,
+        testsTotal: s4Test.testsTotal,
+        ...s4Stats,
+        ...s4Churn,
+      },
     },
   };
 };
@@ -267,7 +436,7 @@ const runStack = ({ stack, model, harness, keepWorkspaces }) => {
 const mergeResult = (outputPath, entry) => {
   const existing = existsSync(outputPath)
     ? JSON.parse(readFileSync(outputPath, "utf8"))
-    : { schemaVersion: 1, status: "recorded", runs: [] };
+    : { schemaVersion: 2, status: "recorded", runs: [] };
   const runs = Array.isArray(existing.runs) ? existing.runs : [];
   const nextRuns = runs.filter(
     (r) => !(r.stack === entry.stack && r.model === entry.model && r.harness === entry.harness),
@@ -277,11 +446,12 @@ const mergeResult = (outputPath, entry) => {
   nextRuns.sort((a, b) => (order.get(a.stack) ?? 99) - (order.get(b.stack) ?? 99));
 
   const payload = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     status: "recorded",
-    task: "Multi-workspace task board with permissions, comments, and @mentions",
+    task: "Longitudinal multi-tenant issue tracker (v1 build -> v2 comments/mentions/viewer -> v3 milestones/blockers/DAG/audit -> 4-bug fix on v2)",
     model: entry.model,
     harness: entry.harness,
+    k: 1,
     updatedAt: new Date().toISOString(),
     runs: nextRuns,
   };
@@ -291,7 +461,7 @@ const mergeResult = (outputPath, entry) => {
 const main = () => {
   const args = parseArgs(process.argv.slice(2));
   if (args.dryRun) {
-    console.log(JSON.stringify({ mode: "dry-run", ...args, cloudKeysRequired: 0 }, null, 2));
+    console.log(JSON.stringify({ mode: "dry-run", ...args, stages: ["v1", "v2", "v3", "fix"], cloudKeysRequired: 0 }, null, 2));
     return;
   }
   if (!existsSync(join(ROOT, "node_modules"))) {

@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>apibench, measuring code library maintainability after v1</title>
+    <title>apibench, longitudinal maintainability benchmark for data libraries</title>
     <meta
       name="description"
-      content="An objective, zero-key proof-of-concept benchmark comparing InstantDB, Drizzle + PGlite, and SQLite across construction, feature adding, and bugfixing on the same model and harness."
+      content="An open-source, zero-cloud-key 4-stage longitudinal benchmark comparing InstantDB, Drizzle + PGlite, and SQLite across construction (v1), stacked feature evolution (v2 -> v3), and 4 cross-cutting bugfixes."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://apibench.uriv.me" />
@@ -14,7 +14,7 @@
     <meta property="og:title" content="apibench" />
     <meta
       property="og:description"
-      content="Compare InstantDB, Drizzle + PGlite, and SQLite across construction, feature adding, and bugfixing with the model and harness held constant."
+      content="Compare InstantDB, Drizzle + PGlite, and SQLite across v1 construction, stacked v2 -> v3 evolution, and 4 cross-cutting bugfixes with model and harness held constant."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -44,18 +44,18 @@
         <section class="hero">
           <h1>Prove which library stays maintainable after v1.</h1>
           <p class="sub">
-            Same model, same harness, same black-box tests. We build v1 from scratch, fork it cleanly into parallel
-            feature-adding and bugfix tracks, and measure tokens, wall-clock time, and cost across InstantDB, Drizzle +
-            PGlite, and SQLite with zero cloud keys.
+            Same model, same harness, equal API reference cards, hidden black-box tests. We build a multi-tenant issue
+            tracker in v1, stack two generations of features (v2 &rarr; v3), fork mature v2 for a 4-bug regression
+            suite, and measure cost, latency, tokens, churn, and LoC across InstantDB, Drizzle + PGlite, and SQLite.
           </p>
           <div class="actions">
             <button
               type="button"
               id="copy-cmd"
               class="pill-primary"
-              aria-label="Copy docker build and run command"
+              aria-label="Copy benchmark run command"
             >
-              <code class="mono">docker build -t apibench .</code>
+              <code class="mono">node bench/run.mjs --all</code>
               <span class="pill-status" id="cmd-status">copy</span>
             </button>
             <a
@@ -70,7 +70,7 @@
           </div>
         </section>
 
-        <section class="demo-card" aria-label="Recorded benchmark trace">
+        <section class="demo-card" aria-label="Recorded 4-stage benchmark trace">
           <div class="demo-head">
             <div class="demo-tabs" role="tablist" aria-label="Select library">
               <button type="button" class="demo-tab is-active" data-stack="instantdb">InstantDB</button>
@@ -87,77 +87,108 @@
         <section class="section" id="method">
           <div class="list">
             <div class="list-item">
-              <h2>Three stages, one held-constant agent</h2>
+              <h2>Four longitudinal stages, fresh zero-context sessions</h2>
               <p>
-                Stage 1 constructs a multi-workspace task board with role permissions from scratch. From that exact
-                passing v1 repo, two fresh sessions fork in parallel: Stage 2a adds comments,
-                <code class="inline-code">@mentions</code>, unread counters, and a read-only
-                <code class="inline-code">viewer</code> role; Stage 2b fixes two planted regressions. Every run holds
-                the model (<code class="inline-code">gemini-4-neon</code>) and harness
-                (<code class="inline-code">opencode</code>) fixed.
+                Stage 1 builds a multi-tenant issue tracker (<code class="inline-code">src/tracker.ts</code>) with
+                4-tier RBAC, nested org snapshots, and field-level <code class="inline-code">internalNotes</code>
+                privacy. Stage 2 forks v1 to add a <code class="inline-code">viewer</code> role, threaded comments,
+                <code class="inline-code">@mentions</code>, and idempotent reactions. From mature v2, two fresh sessions
+                branch in parallel: Stage 3 stacks milestones, transitive blocker DAG cycle detection, live role
+                revocation, and an audit log; Stage 4 fixes 4 cross-cutting regressions planted into v2.
               </p>
             </div>
             <div class="list-item">
-              <h2>Zero cloud keys, zero external databases</h2>
+              <h2>Equalized stack reference cards (no discovery-tax bias)</h2>
               <p>
-                All three libraries execute in-process inside Node 22+ with isolated per-test memory stores: InstantDB
-                runs schema, InstaQL, and declarative CEL permissions via
-                <code class="inline-code">@uri/instantdb-mock</code>; Drizzle runs against real embedded PostgreSQL via
-                <code class="inline-code">@electric-sql/pglite</code>; SQLite uses built-in
-                <code class="inline-code">node:sqlite</code>.
+                Early proof-of-concept runs revealed a hidden confound: models already memorized SQLite and Drizzle
+                syntax, but burned 14&ndash;20 file reads inspecting <code class="inline-code">node_modules</code> for
+                InstantDB's in-process mock. Every stack now receives an equal ~25-line API quick-reference card in
+                <code class="inline-code">bench/stacks/</code>, and the runner tracks
+                <code class="inline-code">node_modules</code> reads explicitly.
               </p>
             </div>
             <div class="list-item">
-              <h2>Black-box grading only</h2>
+              <h2>Zero cloud keys, zero host session pollution</h2>
               <p>
-                Hidden tests in <code class="inline-code">bench/tests/</code> import only the exported
-                <code class="inline-code">createBoard()</code> factory and never touch library internals. In Stage 2b,
-                the runner verifies that both planted bugs actually fail hidden repro tests before handing the repo to a
+                InstantDB (<code class="inline-code">@instantdb/core</code> +
+                <code class="inline-code">@uri/instantdb-mock</code> CEL engine), Drizzle + PGlite
+                (<code class="inline-code">@electric-sql/pglite</code> embedded Postgres WASM), and Node's built-in
+                <code class="inline-code">node:sqlite</code> all execute in-process inside Node 22+. Every
+                <code class="inline-code">opencode run --standalone</code> spawns inside an ephemeral
+                <code class="inline-code">XDG_DATA_HOME</code> temp directory that is deleted immediately on exit.
+              </p>
+            </div>
+            <div class="list-item">
+              <h2>Strict black-box grading and verified regressions</h2>
+              <p>
+                Hidden <code class="inline-code">node --test</code> suites in
+                <code class="inline-code">bench/tests/</code> import only
+                <code class="inline-code">createTracker()</code> and never touch storage internals. Before Stage 4
+                starts, the runner verifies all 4 planted bugs actually fail
+                <code class="inline-code">bugs.test.ts</code> (4/4 failing) before handing only the symptom report to a
                 fresh fixer session.
-              </p>
-            </div>
-            <div class="list-item">
-              <h2>Contained runs via Docker</h2>
-              <p>
-                The repo ships a standalone <code class="inline-code">Dockerfile</code> and runs
-                <code class="inline-code">opencode run --standalone</code> so benchmark runs execute in an isolated
-                container or remote VM without polluting your host sessions or leaking secrets.
               </p>
             </div>
           </div>
 
           <details class="more-features">
             <summary class="more-summary">
-              <span>More under the hood</span>
-              <span class="more-meta">task spec, planted bugs, caveats</span>
+              <span>Full specification &amp; forensic details</span>
+              <span class="more-meta">v1 / v2 / v3 features, 4 bugs, telemetry, caveats</span>
             </summary>
             <div class="more-list">
               <div class="more-item">
-                <h3>What the task tests</h3>
+                <h3>Stage 1 (v1): Multi-tenant core &amp; field-level privacy</h3>
                 <p>
-                  v1 requires user signup, workspace creation, owner-only invites, task CRUD, column counts, and strict
-                  cross-workspace isolation. v2 adds a <code class="inline-code">viewer</code> role enforced at the
-                  permission boundary, task comments, deduplicated <code class="inline-code">@email</code> mentions,
-                  unread mention counts, read-marking, and cascade cleanup on task deletion.
+                  Idempotent <code class="inline-code">signUp</code>, strict per-instance isolation,
+                  <code class="inline-code">owner &gt; admin &gt; member</code> invite hierarchy, per-org unique project
+                  keys, project-scoped labels (rejecting cross-project attachment and cross-org assignees), nested
+                  <code class="inline-code">getOrgSnapshot</code> aggregations, and role-based redaction of
+                  <code class="inline-code">internalNotes</code> (visible only to <code class="inline-code">owner</code>
+                  and <code class="inline-code">admin</code>).
                 </p>
               </div>
               <div class="more-item">
-                <h3>What the planted bugs break</h3>
+                <h3>Stage 2 (v2): Viewer role, threads, @mentions, reactions</h3>
                 <p>
-                  Bug 1 weakens workspace authorization in <code class="inline-code">moveTask</code> so a non-member can
-                  mutate another workspace's task. Bug 2 lets a regular <code class="inline-code">member</code> invite
-                  users and breaks <code class="inline-code">counts.done</code> in
-                  <code class="inline-code">listTasks</code>. The fixer receives only the symptom report, never the test
-                  file.
+                  Adds a read-only <code class="inline-code">viewer</code> role enforced across all mutations and field
+                  privacy, threaded comments rejecting cross-issue <code class="inline-code">parentCommentId</code>,
+                  deduplicated <code class="inline-code">@email</code> mentions with unread inbox counters and cascade
+                  cleanup on <code class="inline-code">deleteIssue</code>, plus idempotent
+                  <code class="inline-code">toggleReaction</code> counts.
+                </p>
+              </div>
+              <div class="more-item">
+                <h3>Stage 3 (v3): Stacked evolution on top of v2</h3>
+                <p>
+                  Adds project-scoped milestones with live <code class="inline-code">done / total</code> rollups, issue
+                  blockers with transitive DAG cycle detection (rejecting 2- and 3-node cycles) plus a closing guard
+                  only overridable by <code class="inline-code">owner</code>/<code class="inline-code">admin</code>
+                  with <code class="inline-code">{ force: true }</code>, live
+                  <code class="inline-code">updateMemberRole</code> / <code class="inline-code">removeMember</code> with
+                  last-owner protection and instant permission revocation, and a scoped
+                  <code class="inline-code">listActivity</code> audit trail.
+                </p>
+              </div>
+              <div class="more-item">
+                <h3>Stage 4 (fix): Four cross-cutting regressions on mature v2</h3>
+                <p>
+                  1) <code class="inline-code">internalNotes</code> leaks to <code class="inline-code">member</code>
+                  and <code class="inline-code">viewer</code>; 2) <code class="inline-code">admin</code> can invite
+                  <code class="inline-code">admin</code> and <code class="inline-code">member</code> can invite
+                  <code class="inline-code">viewer</code>; 3) cross-project labels and cross-issue replies bypass
+                  validation; 4) deleting an issue leaks unread mention counts and toggling a reaction twice fails to
+                  deactivate it.
                 </p>
               </div>
               <div class="more-item">
                 <h3>Scope and honest caveats</h3>
                 <p>
-                  This is a <code class="inline-code">k=1</code> proof of concept on a single headless backend task.
-                  Because the InstantDB track runs in-process via <code class="inline-code">@uri/instantdb-mock</code>,
-                  it exercises schema, queries, and CEL permissions, not real-time multi-tab WebSocket sync or
-                  optimistic UI updates where InstantDB saves significant client plumbing.
+                  Recorded runs are <code class="inline-code">k=1</code> on
+                  <code class="inline-code">google/gemini-4-neon</code> + <code class="inline-code">opencode</code>.
+                  This backend domain exercises graph queries, relational rollups, DAG invariants, RBAC, and field
+                  masking, but does not measure real-time WebSocket multi-client sync or optimistic frontend state where
+                  InstantDB removes client-side plumbing.
                 </p>
               </div>
             </div>
@@ -166,13 +197,14 @@
 
         <section class="section" id="results">
           <div class="section-head">
-            <h2>Proof-of-concept results</h2>
+            <h2>Longitudinal results (v2 suite)</h2>
             <span class="mono muted" id="results-meta">gemini-4-neon · opencode · k=1</span>
           </div>
           <p class="section-note" id="results-intro">
-            All numbers below come directly from recorded runs in <code class="inline-code">data/results.json</code>
-            holding the model (<code class="inline-code">google/gemini-4-neon</code>) and harness
-            (<code class="inline-code">opencode</code>) constant across all three libraries.
+            All numbers below load live from <code class="inline-code">data/results.json</code> across all 4 stages
+            (<code class="inline-code">v1 &rarr; v2 &rarr; v3</code> + <code class="inline-code">4-bug fix</code>),
+            holding model (<code class="inline-code">google/gemini-4-neon</code>) and harness
+            (<code class="inline-code">opencode</code>) constant.
           </p>
 
           <div class="metric-row">
@@ -180,11 +212,13 @@
               <button type="button" class="demo-tab is-active" data-metric="cost">Cost ($)</button>
               <button type="button" class="demo-tab" data-metric="time">Wall time</button>
               <button type="button" class="demo-tab" data-metric="tokens">Tokens</button>
+              <button type="button" class="demo-tab" data-metric="tools">Tool calls</button>
             </div>
             <div class="legend">
-              <span><i class="sw sw-1"></i>v1 Build</span>
-              <span><i class="sw sw-2"></i>2a Feature</span>
-              <span><i class="sw sw-3"></i>2b Bugfix</span>
+              <span><i class="sw sw-1"></i>v1</span>
+              <span><i class="sw sw-2"></i>v2</span>
+              <span><i class="sw sw-3"></i>v3</span>
+              <span><i class="sw sw-4"></i>Fix</span>
             </div>
           </div>
 
@@ -195,14 +229,30 @@
               <thead>
                 <tr>
                   <th>Library</th>
-                  <th>Build (v1)</th>
-                  <th>Feature (2a)</th>
-                  <th>Bugfix (2b)</th>
+                  <th>v1 Build</th>
+                  <th>v2 Feat A</th>
+                  <th>v3 Feat B</th>
+                  <th>4-Bug Fix</th>
                   <th>Total</th>
-                  <th>v1 LoC</th>
                 </tr>
               </thead>
               <tbody id="results-tbody"></tbody>
+            </table>
+          </div>
+
+          <div class="table-card">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Forensics</th>
+                  <th>Impl LoC (v1&rarr;v3)</th>
+                  <th>v2+v3 Churn</th>
+                  <th>Fix Patch</th>
+                  <th>nm Reads</th>
+                  <th>Tests</th>
+                </tr>
+              </thead>
+              <tbody id="forensics-tbody"></tbody>
             </table>
           </div>
 
@@ -213,9 +263,9 @@
           <div class="code-card">
             <div class="code-head">
               <div class="demo-tabs" role="tablist" aria-label="Reproduce snippets">
-                <button type="button" class="code-tab is-active" data-snippet="docker">Container</button>
-                <button type="button" class="code-tab" data-snippet="v1">v1 Spec</button>
-                <button type="button" class="code-tab" data-snippet="v2">2a Feature</button>
+                <button type="button" class="code-tab is-active" data-snippet="run">Run</button>
+                <button type="button" class="code-tab" data-snippet="v1">v1 Core</button>
+                <button type="button" class="code-tab" data-snippet="v3">v2 + v3</button>
                 <button type="button" class="code-tab" data-snippet="test">Hidden Test</button>
               </div>
               <button type="button" id="copy-snippet" class="replay-btn">Copy</button>
@@ -226,7 +276,7 @@
       </main>
 
       <footer class="wrap footer">
-        <span>apibench.uriv.me · Zero cloud keys · Node 22+ · MIT</span>
+        <span>apibench.uriv.me · Zero cloud keys · Ephemeral XDG isolation · MIT</span>
         <span class="footer-links">
           <a
             href="https://prompt2bot.com/blog/benchmarking-code-maintainability"
