@@ -92,6 +92,8 @@ const copyCmdBtn = document.getElementById("copy-cmd");
 const cmdStatus = document.getElementById("cmd-status");
 const copySnippetBtn = document.getElementById("copy-snippet");
 const barsCard = document.getElementById("bars-card");
+const locSpotlight = document.getElementById("loc-spotlight");
+const metricLegend = document.getElementById("metric-legend");
 const resultsTbody = document.getElementById("results-tbody");
 const forensicsTbody = document.getElementById("forensics-tbody");
 const resultsMeta = document.getElementById("results-meta");
@@ -99,7 +101,7 @@ const resultsTakeaway = document.getElementById("results-takeaway");
 
 let activeStack = "instantdb";
 let activeSnippet = "run";
-let activeMetric = "cost";
+let activeMetric = "loc";
 let resultsData = null;
 let traceRunId = 0;
 
@@ -108,16 +110,29 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const escapeHtml = (s) =>
   String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const fmtVal = (stage, metric) => {
+const fmtVal = (stage, metric, prevStage = null) => {
   if (!stage) return "-";
+  if (metric === "loc") {
+    if (prevStage && typeof stage.implLoc === "number" && typeof prevStage.implLoc === "number") {
+      const delta = stage.implLoc - prevStage.implLoc;
+      return `${delta >= 0 ? "+" : ""}${delta}`;
+    }
+    return `${Number(stage.implLoc ?? stage.loc ?? 0)}`;
+  }
   if (metric === "cost") return `$${Number(stage.costUsd || 0).toFixed(2)}`;
   if (metric === "time") return `${Math.round(Number(stage.wallSec || 0))}s`;
   if (metric === "tools") return `${Number(stage.toolCalls?.total || 0)}`;
   return `${Math.round(Number(stage.totalTokens || 0) / 1000)}k`;
 };
 
-const numVal = (stage, metric) => {
+const numVal = (stage, metric, prevStage = null) => {
   if (!stage) return 0;
+  if (metric === "loc") {
+    if (prevStage && typeof stage.implLoc === "number" && typeof prevStage.implLoc === "number") {
+      return Math.max(0, stage.implLoc - prevStage.implLoc);
+    }
+    return Number(stage.implLoc ?? stage.loc ?? 0);
+  }
   if (metric === "cost") return Number(stage.costUsd || 0);
   if (metric === "time") return Number(stage.wallSec || 0);
   if (metric === "tools") return Number(stage.toolCalls?.total || 0);
@@ -125,6 +140,7 @@ const numVal = (stage, metric) => {
 };
 
 const fmtTotal = (total, metric) => {
+  if (metric === "loc") return `${Math.round(total).toLocaleString()} LoC`;
   if (metric === "cost") return `$${total.toFixed(2)}`;
   if (metric === "time") return `${Math.round(total)}s`;
   if (metric === "tools") return `${Math.round(total)} calls`;
@@ -156,11 +172,12 @@ const makeBox = ({ title, passed, testsStr, stat, desc, dark = false }) => {
 
 const stageStatLine = (st, includeChurn = false) => {
   if (!st) return "pending run";
-  const base = `$${st.costUsd.toFixed(2)} · ${Math.round(st.wallSec)}s · ${Math.round(st.totalTokens / 1000)}k tok`;
+  const loc = st.implLoc ?? st.loc;
+  const base = `${loc} impl LoC · $${st.costUsd.toFixed(2)} · ${Math.round(st.wallSec)}s`;
   if (includeChurn && typeof st.linesAdded === "number") {
     return `${base} · +${st.linesAdded}/-${st.linesRemoved}`;
   }
-  return `${base} · ${st.implLoc ?? st.loc} LoC`;
+  return `${base} · ${Math.round(st.totalTokens / 1000)}k tok`;
 };
 
 const playTrace = async (stackKey = activeStack) => {
@@ -226,7 +243,7 @@ const playTrace = async (stackKey = activeStack) => {
           title: "Stage 3 · Evolution B (v3)",
           passed: s3?.passed,
           testsStr: tStr(s3),
-          stat: s3 ? `$${s3.costUsd.toFixed(2)} · ${Math.round(s3.wallSec)}s · +${s3.linesAdded}/-${s3.linesRemoved}` : "pending",
+          stat: s3 ? `${s3.implLoc ?? s3.loc} LoC · $${s3.costUsd.toFixed(2)} · ${Math.round(s3.wallSec)}s` : "pending",
           desc: note.v3Desc,
         }),
       );
@@ -235,7 +252,7 @@ const playTrace = async (stackKey = activeStack) => {
           title: "Stage 4 · 4-Bug Fix",
           passed: fx?.passed,
           testsStr: tStr(fx),
-          stat: fx ? `$${fx.costUsd.toFixed(2)} · ${Math.round(fx.wallSec)}s · +${fx.linesAdded}/-${fx.linesRemoved}` : "pending",
+          stat: fx ? `+${fx.linesAdded}/-${fx.linesRemoved} LoC · $${fx.costUsd.toFixed(2)} · ${Math.round(fx.wallSec)}s` : "pending",
           desc: note.fixDesc,
         }),
       );
@@ -261,6 +278,7 @@ const renderResults = () => {
   }
 
   if (runs.length === 0) {
+    locSpotlight.innerHTML = "";
     barsCard.innerHTML = `<span class="mono muted" style="font-size:12px">No runs recorded in data/results.json yet.</span>`;
     resultsTbody.innerHTML = "";
     forensicsTbody.innerHTML = "";
@@ -268,11 +286,61 @@ const renderResults = () => {
     return;
   }
 
+  const minV1Loc = Math.min(...runs.map((r) => r.stages?.v1?.implLoc ?? Infinity));
+  const minV3Loc = Math.min(...runs.map((r) => r.stages?.v3?.implLoc ?? Infinity));
+  const maxV3Loc = Math.max(...runs.map((r) => r.stages?.v3?.implLoc ?? 1), 1);
+
+  locSpotlight.innerHTML = runs
+    .map((run) => {
+      const l1 = run.stages?.v1?.implLoc ?? 0;
+      const l2 = run.stages?.v2?.implLoc ?? l1;
+      const l3 = run.stages?.v3?.implLoc ?? l2;
+      const fx = run.stages?.fix;
+      const d2 = Math.max(0, l2 - l1);
+      const d3 = Math.max(0, l3 - l2);
+      const isShortestV1 = l1 === minV1Loc;
+      const isShortestV3 = l3 === minV3Loc;
+      const badge = isShortestV1
+        ? "shortest v1"
+        : isShortestV3
+          ? "shortest v3"
+          : `${(l3 / minV3Loc).toFixed(2)}x v3`;
+      const shortName = run.label.replace(" (node:sqlite)", "");
+      return `
+        <div class="loc-card${isShortestV1 || isShortestV3 ? " is-featured" : ""}">
+          <div class="loc-card-top">
+            <span class="loc-card-name">${escapeHtml(shortName)}</span>
+            <span class="loc-badge">${escapeHtml(badge)}</span>
+          </div>
+          <div class="loc-big">${l1.toLocaleString()}<span class="loc-big-unit">&rarr; ${l3.toLocaleString()} LoC</span></div>
+          <div class="bar-track" style="height:6px">
+            <div class="bar-seg sw-1" style="width:${((l1 / maxV3Loc) * 100).toFixed(1)}%"></div>
+            <div class="bar-seg sw-2" style="width:${((d2 / maxV3Loc) * 100).toFixed(1)}%"></div>
+            <div class="bar-seg sw-3" style="width:${((d3 / maxV3Loc) * 100).toFixed(1)}%"></div>
+          </div>
+          <div class="loc-path">v1 ${l1} · v2 +${d2} · v3 +${d3}</div>
+          <div class="loc-sub">fix patch ${fx ? `+${fx.linesAdded}/-${fx.linesRemoved}` : "-"} (excl. tests)</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  if (metricLegend) {
+    metricLegend.innerHTML =
+      activeMetric === "loc"
+        ? `<span><i class="sw sw-1"></i>v1 base</span><span><i class="sw sw-2"></i>+v2</span><span><i class="sw sw-3"></i>+v3</span>`
+        : `<span><i class="sw sw-1"></i>v1</span><span><i class="sw sw-2"></i>v2</span><span><i class="sw sw-3"></i>v3</span><span><i class="sw sw-4"></i>Fix</span>`;
+  }
+
   const rows = runs.map((run) => {
-    const s1 = numVal(run.stages?.v1, activeMetric);
-    const s2 = numVal(run.stages?.v2, activeMetric);
-    const s3 = numVal(run.stages?.v3, activeMetric);
-    const fx = numVal(run.stages?.fix, activeMetric);
+    const st1 = run.stages?.v1;
+    const st2 = run.stages?.v2;
+    const st3 = run.stages?.v3;
+    const stFx = run.stages?.fix;
+    const s1 = numVal(st1, activeMetric);
+    const s2 = numVal(st2, activeMetric, st1);
+    const s3 = numVal(st3, activeMetric, st2);
+    const fx = activeMetric === "loc" ? 0 : numVal(stFx, activeMetric);
     return { run, s1, s2, s3, fx, total: s1 + s2 + s3 + fx };
   });
 
@@ -296,7 +364,7 @@ const renderResults = () => {
             <div class="bar-seg sw-1" style="width:${p1.toFixed(1)}%"></div>
             <div class="bar-seg sw-2" style="width:${p2.toFixed(1)}%"></div>
             <div class="bar-seg sw-3" style="width:${p3.toFixed(1)}%"></div>
-            <div class="bar-seg sw-4" style="width:${p4.toFixed(1)}%"></div>
+            ${p4 > 0 ? `<div class="bar-seg sw-4" style="width:${p4.toFixed(1)}%"></div>` : ""}
           </div>
         </div>
       `;
@@ -309,19 +377,28 @@ const renderResults = () => {
       const s2 = run.stages?.v2;
       const s3 = run.stages?.v3;
       const fx = run.stages?.fix;
-      const cell = (st) => {
+      const cell = (st, prev = null) => {
         if (!st) return `<span class="muted">-</span>`;
         const mark = st.passed ? "" : ` <span class="tag-fail">FAIL</span>`;
-        return `${fmtVal(st, activeMetric)}${mark}`;
+        return `${fmtVal(st, activeMetric, prev)}${mark}`;
       };
+      const fixCell =
+        activeMetric === "loc"
+          ? fx
+            ? `+${fx.linesAdded}/-${fx.linesRemoved}`
+            : "-"
+          : cell(fx);
+      const locRange =
+        s1 && s3 ? `${s1.implLoc}&#8594;${s3.implLoc}` : "-";
       return `
         <tr>
           <td class="mono"><strong>${escapeHtml(run.label)}</strong></td>
           <td class="mono">${cell(s1)}</td>
-          <td class="mono">${cell(s2)}</td>
-          <td class="mono">${cell(s3)}</td>
-          <td class="mono">${cell(fx)}</td>
+          <td class="mono">${cell(s2, s1)}</td>
+          <td class="mono">${cell(s3, s2)}</td>
+          <td class="mono">${fixCell}</td>
           <td class="mono"><strong>${fmtTotal(total, activeMetric)}</strong></td>
+          <td class="mono"><strong>${locRange}</strong></td>
         </tr>
       `;
     })

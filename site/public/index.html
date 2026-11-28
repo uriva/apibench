@@ -207,14 +207,17 @@
             (<code class="inline-code">opencode</code>) constant.
           </p>
 
+          <div class="loc-spotlight" id="loc-spotlight" aria-label="Implementation lines of code comparison"></div>
+
           <div class="metric-row">
             <div class="demo-tabs" role="tablist" aria-label="Metric">
-              <button type="button" class="demo-tab is-active" data-metric="cost">Cost ($)</button>
+              <button type="button" class="demo-tab is-active" data-metric="loc">Impl LoC</button>
+              <button type="button" class="demo-tab" data-metric="cost">Cost ($)</button>
               <button type="button" class="demo-tab" data-metric="time">Wall time</button>
               <button type="button" class="demo-tab" data-metric="tokens">Tokens</button>
               <button type="button" class="demo-tab" data-metric="tools">Tool calls</button>
             </div>
-            <div class="legend">
+            <div class="legend" id="metric-legend">
               <span><i class="sw sw-1"></i>v1</span>
               <span><i class="sw sw-2"></i>v2</span>
               <span><i class="sw sw-3"></i>v3</span>
@@ -234,6 +237,7 @@
                   <th>v3 Feat B</th>
                   <th>4-Bug Fix</th>
                   <th>Total</th>
+                  <th>LoC (v1&rarr;v3)</th>
                 </tr>
               </thead>
               <tbody id="results-tbody"></tbody>
