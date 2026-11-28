@@ -1,0 +1,213 @@
+{
+  "schemaVersion": 1,
+  "status": "recorded",
+  "task": "Multi-workspace task board with permissions, comments, and @mentions",
+  "model": "google/gemini-4-neon",
+  "harness": "opencode",
+  "k": 1,
+  "updatedAt": "2026-11-28T15:25:10.332Z",
+  "takeaway": "All three stacks passed 3/3 stages on gemini-4-neon + opencode (k=1). Feature adding (2a) accounted for over half of total cost on every library. Raw SQLite finished cheapest overall ($0.95), Drizzle + PGlite had the cheapest and fastest bugfix ($0.17, 63s) despite higher v1 cost, and InstantDB cost 2.2x SQLite ($2.09) mostly due to extra iterations on CEL permission syntax. This headless task tests data and permission logic only, not real-time UI sync.",
+  "runs": [
+    {
+      "stack": "sqlite-raw",
+      "label": "SQLite (node:sqlite)",
+      "model": "google/gemini-4-neon",
+      "harness": "opencode",
+      "recordedAt": "2026-11-28T15:17:58.142Z",
+      "plantedBugsVerifiedFailing": true,
+      "stages": {
+        "build": {
+          "exitCode": 0,
+          "wallSec": 104.4,
+          "steps": 8,
+          "inputTokens": 30316,
+          "cachedTokens": 94526,
+          "outputTokens": 4807,
+          "reasoningTokens": 3864,
+          "totalTokens": 133513,
+          "costUsd": 0.2352,
+          "passed": true,
+          "files": 2,
+          "loc": 344,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts"
+          ]
+        },
+        "augment": {
+          "exitCode": 0,
+          "wallSec": 189.3,
+          "steps": 13,
+          "inputTokens": 58189,
+          "cachedTokens": 293989,
+          "outputTokens": 9617,
+          "reasoningTokens": 9946,
+          "totalTokens": 371741,
+          "costUsd": 0.5121,
+          "passed": true,
+          "files": 2,
+          "loc": 640,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts"
+          ]
+        },
+        "fix": {
+          "exitCode": 0,
+          "wallSec": 73.8,
+          "steps": 10,
+          "inputTokens": 38463,
+          "cachedTokens": 149566,
+          "outputTokens": 1951,
+          "reasoningTokens": 2361,
+          "totalTokens": 192341,
+          "costUsd": 0.2025,
+          "passed": true,
+          "files": 2,
+          "loc": 350,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts"
+          ]
+        }
+      }
+    },
+    {
+      "stack": "drizzle-pglite",
+      "label": "Drizzle + PGlite",
+      "model": "google/gemini-4-neon",
+      "harness": "opencode",
+      "recordedAt": "2026-11-28T15:19:12.901Z",
+      "plantedBugsVerifiedFailing": true,
+      "stages": {
+        "build": {
+          "exitCode": 0,
+          "wallSec": 133.9,
+          "steps": 10,
+          "inputTokens": 36021,
+          "cachedTokens": 140752,
+          "outputTokens": 6478,
+          "reasoningTokens": 5185,
+          "totalTokens": 188436,
+          "costUsd": 0.3041,
+          "passed": true,
+          "files": 3,
+          "loc": 480,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/schema.ts"
+          ]
+        },
+        "augment": {
+          "exitCode": 0,
+          "wallSec": 249.6,
+          "steps": 14,
+          "inputTokens": 69474,
+          "cachedTokens": 421289,
+          "outputTokens": 12340,
+          "reasoningTokens": 14023,
+          "totalTokens": 517126,
+          "costUsd": 0.6671,
+          "passed": true,
+          "files": 3,
+          "loc": 922,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/schema.ts"
+          ]
+        },
+        "fix": {
+          "exitCode": 0,
+          "wallSec": 63.1,
+          "steps": 8,
+          "inputTokens": 34557,
+          "cachedTokens": 122178,
+          "outputTokens": 1446,
+          "reasoningTokens": 1975,
+          "totalTokens": 160156,
+          "costUsd": 0.1733,
+          "passed": true,
+          "files": 3,
+          "loc": 476,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/schema.ts"
+          ]
+        }
+      }
+    },
+    {
+      "stack": "instantdb",
+      "label": "InstantDB",
+      "model": "google/gemini-4-neon",
+      "harness": "opencode",
+      "recordedAt": "2026-11-28T15:24:44.509Z",
+      "plantedBugsVerifiedFailing": true,
+      "stages": {
+        "build": {
+          "exitCode": 0,
+          "wallSec": 271.7,
+          "steps": 14,
+          "inputTokens": 86072,
+          "cachedTokens": 607258,
+          "outputTokens": 7274,
+          "reasoningTokens": 21477,
+          "totalTokens": 722081,
+          "costUsd": 0.7806,
+          "passed": true,
+          "files": 4,
+          "loc": 538,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/instant.perms.ts",
+            "src/instant.schema.ts"
+          ]
+        },
+        "augment": {
+          "exitCode": 143,
+          "wallSec": 360.1,
+          "steps": 19,
+          "inputTokens": 148656,
+          "cachedTokens": 796472,
+          "outputTokens": 8766,
+          "reasoningTokens": 22959,
+          "totalTokens": 976853,
+          "costUsd": 1.0413,
+          "passed": true,
+          "files": 4,
+          "loc": 847,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/instant.perms.ts",
+            "src/instant.schema.ts"
+          ]
+        },
+        "fix": {
+          "exitCode": 0,
+          "wallSec": 97.6,
+          "steps": 10,
+          "inputTokens": 44060,
+          "cachedTokens": 189358,
+          "outputTokens": 2319,
+          "reasoningTokens": 4746,
+          "totalTokens": 240483,
+          "costUsd": 0.2666,
+          "passed": true,
+          "files": 4,
+          "loc": 579,
+          "fileList": [
+            "src/board.test.ts",
+            "src/board.ts",
+            "src/instant.perms.ts",
+            "src/instant.schema.ts"
+          ]
+        }
+      }
+    }
+  ]
+}

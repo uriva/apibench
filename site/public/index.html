@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>apibench, measuring code library maintainability after v1</title>
+    <meta
+      name="description"
+      content="An objective, zero-key proof-of-concept benchmark comparing InstantDB, Drizzle + PGlite, and SQLite across construction, feature adding, and bugfixing on the same model and harness."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://apibench.uriv.me" />
+    <meta property="og:site_name" content="apibench" />
+    <meta property="og:title" content="apibench" />
+    <meta
+      property="og:description"
+      content="Compare InstantDB, Drizzle + PGlite, and SQLite across construction, feature adding, and bugfixing with the model and harness held constant."
+    />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="wrap header">
+        <a href="./" class="brand">
+          <span class="brand-dot" aria-hidden="true"></span>
+          <span>apibench</span>
+        </a>
+        <nav class="nav">
+          <a href="#method">Method</a>
+          <a href="#results">Results</a>
+          <a href="#code">Reproduce</a>
+          <a href="https://github.com/uriva/apibench" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </nav>
+      </header>
+
+      <main class="wrap main">
+        <section class="hero">
+          <h1>Prove which library stays maintainable after v1.</h1>
+          <p class="sub">
+            Same model, same harness, same black-box tests. We build v1 from scratch, fork it cleanly into parallel
+            feature-adding and bugfix tracks, and measure tokens, wall-clock time, and cost across InstantDB, Drizzle +
+            PGlite, and SQLite with zero cloud keys.
+          </p>
+          <div class="actions">
+            <button
+              type="button"
+              id="copy-cmd"
+              class="pill-primary"
+              aria-label="Copy docker build and run command"
+            >
+              <code class="mono">docker build -t apibench .</code>
+              <span class="pill-status" id="cmd-status">copy</span>
+            </button>
+            <a
+              href="https://prompt2bot.com/blog/benchmarking-code-maintainability"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="pill-secondary"
+            >
+              <span>Read the essay</span>
+              <span aria-hidden="true">&#8599;</span>
+            </a>
+          </div>
+        </section>
+
+        <section class="demo-card" aria-label="Recorded benchmark trace">
+          <div class="demo-head">
+            <div class="demo-tabs" role="tablist" aria-label="Select library">
+              <button type="button" class="demo-tab is-active" data-stack="instantdb">InstantDB</button>
+              <button type="button" class="demo-tab" data-stack="drizzle-pglite">Drizzle + PGlite</button>
+              <button type="button" class="demo-tab" data-stack="sqlite-raw">SQLite</button>
+            </div>
+            <button type="button" id="demo-replay" class="replay-btn" aria-label="Replay run trace">
+              &#8634; Replay
+            </button>
+          </div>
+          <div class="demo-body" id="demo-body"></div>
+        </section>
+
+        <section class="section" id="method">
+          <div class="list">
+            <div class="list-item">
+              <h2>Three stages, one held-constant agent</h2>
+              <p>
+                Stage 1 constructs a multi-workspace task board with role permissions from scratch. From that exact
+                passing v1 repo, two fresh sessions fork in parallel: Stage 2a adds comments,
+                <code class="inline-code">@mentions</code>, unread counters, and a read-only
+                <code class="inline-code">viewer</code> role; Stage 2b fixes two planted regressions. Every run holds
+                the model (<code class="inline-code">gemini-4-neon</code>) and harness
+                (<code class="inline-code">opencode</code>) fixed.
+              </p>
+            </div>
+            <div class="list-item">
+              <h2>Zero cloud keys, zero external databases</h2>
+              <p>
+                All three libraries execute in-process inside Node 22+ with isolated per-test memory stores: InstantDB
+                runs schema, InstaQL, and declarative CEL permissions via
+                <code class="inline-code">@uri/instantdb-mock</code>; Drizzle runs against real embedded PostgreSQL via
+                <code class="inline-code">@electric-sql/pglite</code>; SQLite uses built-in
+                <code class="inline-code">node:sqlite</code>.
+              </p>
+            </div>
+            <div class="list-item">
+              <h2>Black-box grading only</h2>
+              <p>
+                Hidden tests in <code class="inline-code">bench/tests/</code> import only the exported
+                <code class="inline-code">createBoard()</code> factory and never touch library internals. In Stage 2b,
+                the runner verifies that both planted bugs actually fail hidden repro tests before handing the repo to a
+                fresh fixer session.
+              </p>
+            </div>
+            <div class="list-item">
+              <h2>Contained runs via Docker</h2>
+              <p>
+                The repo ships a standalone <code class="inline-code">Dockerfile</code> and runs
+                <code class="inline-code">opencode run --standalone</code> so benchmark runs execute in an isolated
+                container or remote VM without polluting your host sessions or leaking secrets.
+              </p>
+            </div>
+          </div>
+
+          <details class="more-features">
+            <summary class="more-summary">
+              <span>More under the hood</span>
+              <span class="more-meta">task spec, planted bugs, caveats</span>
+            </summary>
+            <div class="more-list">
+              <div class="more-item">
+                <h3>What the task tests</h3>
+                <p>
+                  v1 requires user signup, workspace creation, owner-only invites, task CRUD, column counts, and strict
+                  cross-workspace isolation. v2 adds a <code class="inline-code">viewer</code> role enforced at the
+                  permission boundary, task comments, deduplicated <code class="inline-code">@email</code> mentions,
+                  unread mention counts, read-marking, and cascade cleanup on task deletion.
+                </p>
+              </div>
+              <div class="more-item">
+                <h3>What the planted bugs break</h3>
+                <p>
+                  Bug 1 weakens workspace authorization in <code class="inline-code">moveTask</code> so a non-member can
+                  mutate another workspace's task. Bug 2 lets a regular <code class="inline-code">member</code> invite
+                  users and breaks <code class="inline-code">counts.done</code> in
+                  <code class="inline-code">listTasks</code>. The fixer receives only the symptom report, never the test
+                  file.
+                </p>
+              </div>
+              <div class="more-item">
+                <h3>Scope and honest caveats</h3>
+                <p>
+                  This is a <code class="inline-code">k=1</code> proof of concept on a single headless backend task.
+                  Because the InstantDB track runs in-process via <code class="inline-code">@uri/instantdb-mock</code>,
+                  it exercises schema, queries, and CEL permissions, not real-time multi-tab WebSocket sync or
+                  optimistic UI updates where InstantDB saves significant client plumbing.
+                </p>
+              </div>
+            </div>
+          </details>
+        </section>
+
+        <section class="section" id="results">
+          <div class="section-head">
+            <h2>Proof-of-concept results</h2>
+            <span class="mono muted" id="results-meta">gemini-4-neon · opencode · k=1</span>
+          </div>
+          <p class="section-note" id="results-intro">
+            All numbers below come directly from recorded runs in <code class="inline-code">data/results.json</code>
+            holding the model (<code class="inline-code">google/gemini-4-neon</code>) and harness
+            (<code class="inline-code">opencode</code>) constant across all three libraries.
+          </p>
+
+          <div class="metric-row">
+            <div class="demo-tabs" role="tablist" aria-label="Metric">
+              <button type="button" class="demo-tab is-active" data-metric="cost">Cost ($)</button>
+              <button type="button" class="demo-tab" data-metric="time">Wall time</button>
+              <button type="button" class="demo-tab" data-metric="tokens">Tokens</button>
+            </div>
+            <div class="legend">
+              <span><i class="sw sw-1"></i>v1 Build</span>
+              <span><i class="sw sw-2"></i>2a Feature</span>
+              <span><i class="sw sw-3"></i>2b Bugfix</span>
+            </div>
+          </div>
+
+          <div class="bars-card" id="bars-card"></div>
+
+          <div class="table-card">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>Library</th>
+                  <th>Build (v1)</th>
+                  <th>Feature (2a)</th>
+                  <th>Bugfix (2b)</th>
+                  <th>Total</th>
+                  <th>LoC</th>
+                </tr>
+              </thead>
+              <tbody id="results-tbody"></tbody>
+            </table>
+          </div>
+
+          <p class="section-note" id="results-takeaway"></p>
+        </section>
+
+        <section class="section" id="code">
+          <div class="code-card">
+            <div class="code-head">
+              <div class="demo-tabs" role="tablist" aria-label="Reproduce snippets">
+                <button type="button" class="code-tab is-active" data-snippet="docker">Container</button>
+                <button type="button" class="code-tab" data-snippet="v1">v1 Spec</button>
+                <button type="button" class="code-tab" data-snippet="v2">2a Feature</button>
+                <button type="button" class="code-tab" data-snippet="test">Hidden Test</button>
+              </div>
+              <button type="button" id="copy-snippet" class="replay-btn">Copy</button>
+            </div>
+            <pre class="code-pre"><code id="code-block"></code></pre>
+          </div>
+        </section>
+      </main>
+
+      <footer class="wrap footer">
+        <span>apibench.uriv.me · Zero cloud keys · Node 22+ · MIT</span>
+        <span class="footer-links">
+          <a
+            href="https://prompt2bot.com/blog/benchmarking-code-maintainability"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Essay
+          </a>
+          <a href="https://github.com/uriva/apibench" target="_blank" rel="noopener noreferrer">GitHub</a>
+        </span>
+      </footer>
+    </div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,20 @@
+{
+  "name": "apibench",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-key benchmark comparing InstantDB, Drizzle+PGlite, and SQLite on construction, feature adding, and bugfixing.",
+  "scripts": {
+    "site": "python3 -m http.server 4173 --directory site/public",
+    "bench": "node bench/run.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.16",
+    "@instantdb/core": "^0.22.185",
+    "@uri/instantdb-mock": "npm:@jsr/uri__instantdb-mock@^0.1.1",
+    "drizzle-orm": "^0.45.4"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
