@@ -68,9 +68,10 @@ const readText = (rel) => readFileSync(join(ROOT, rel), "utf8");
 
 const countSourceStats = (dir) => {
   const srcDir = join(dir, "src");
-  if (!existsSync(srcDir)) return { files: 0, loc: 0, fileList: [] };
+  if (!existsSync(srcDir)) return { files: 0, loc: 0, implLoc: 0, fileList: [] };
   const fileList = [];
   let loc = 0;
+  let implLoc = 0;
   const walk = (d, prefix = "") => {
     for (const entry of readdirSync(d)) {
       const full = join(d, entry);
@@ -82,11 +83,12 @@ const countSourceStats = (dir) => {
           .split("\n")
           .filter((l) => l.trim().length > 0);
         loc += lines.length;
+        if (!entry.includes(".test.")) implLoc += lines.length;
       }
     }
   };
   walk(srcDir);
-  return { files: fileList.length, loc, fileList: fileList.sort() };
+  return { files: fileList.length, loc, implLoc, fileList: fileList.sort() };
 };
 
 const setupWorkspace = (dir) => {

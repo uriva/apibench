@@ -6,7 +6,7 @@
   "harness": "opencode",
   "k": 1,
   "updatedAt": "2026-11-28T15:25:10.332Z",
-  "takeaway": "All three stacks passed 3/3 stages on gemini-4-neon + opencode (k=1). Feature adding (2a) accounted for over half of total cost on every library. Raw SQLite finished cheapest overall ($0.95), Drizzle + PGlite had the cheapest and fastest bugfix ($0.17, 63s) despite higher v1 cost, and InstantDB cost 2.2x SQLite ($2.09) mostly due to extra iterations on CEL permission syntax. This headless task tests data and permission logic only, not real-time UI sync.",
+  "takeaway": "All three stacks passed 3/3 stages on gemini-4-neon + opencode (k=1). InstantDB passed on the first run and produced the shortest src/board.ts (212 LoC, 349 v1 impl LoC total vs 346 Drizzle and 232 SQLite), yet cost 2.2x SQLite ($2.09 vs $0.95). Inspecting the traces revealed why: in every fresh session the agent spent 14 to 20 file reads inspecting node_modules/@uri/instantdb-mock/src/{mod,cel,perms}.ts because the mock is unfamiliar compared to SQLite and Drizzle. Real-time UI sync is also outside this headless backend task, which omits where InstantDB cuts client plumbing most.",
   "runs": [
     {
       "stack": "sqlite-raw",
@@ -32,7 +32,8 @@
           "fileList": [
             "src/board.test.ts",
             "src/board.ts"
-          ]
+          ],
+          "implLoc": 232
         },
         "augment": {
           "exitCode": 0,
@@ -97,7 +98,8 @@
             "src/board.test.ts",
             "src/board.ts",
             "src/schema.ts"
-          ]
+          ],
+          "implLoc": 346
         },
         "augment": {
           "exitCode": 0,
@@ -165,7 +167,8 @@
             "src/board.ts",
             "src/instant.perms.ts",
             "src/instant.schema.ts"
-          ]
+          ],
+          "implLoc": 349
         },
         "augment": {
           "exitCode": 143,

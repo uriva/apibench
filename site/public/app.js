@@ -270,7 +270,7 @@ const renderResults = () => {
         const mark = st.passed ? "" : ` <span class="tag-fail">FAIL</span>`;
         return `${fmtVal(st, activeMetric)}${mark}`;
       };
-      const locStr = b && a ? `${b.loc}&#8594;${a.loc}` : "-";
+      const locStr = b?.implLoc ? `${b.implLoc}` : b ? `${b.loc}` : "-";
       return `
         <tr>
           <td class="mono"><strong>${escapeHtml(run.label)}</strong></td>
