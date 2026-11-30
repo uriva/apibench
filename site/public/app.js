@@ -98,6 +98,46 @@ const resultsTbody = document.getElementById("results-tbody");
 const forensicsTbody = document.getElementById("forensics-tbody");
 const resultsMeta = document.getElementById("results-meta");
 const resultsTakeaway = document.getElementById("results-takeaway");
+const themeToggleBtn = document.getElementById("theme-toggle");
+
+const THEME_STORAGE_KEY = "apibench-theme";
+
+const applyTheme = (isDark) => {
+  document.documentElement.classList.toggle("dark", isDark);
+  document.documentElement.style.colorScheme = isDark ? "dark" : "light";
+  if (themeToggleBtn) {
+    const label = isDark ? "Switch to light mode" : "Switch to dark mode";
+    themeToggleBtn.setAttribute("aria-label", label);
+    themeToggleBtn.setAttribute("title", label);
+  }
+};
+
+applyTheme(document.documentElement.classList.contains("dark"));
+
+if (themeToggleBtn) {
+  themeToggleBtn.addEventListener("click", () => {
+    const nextDark = !document.documentElement.classList.contains("dark");
+    applyTheme(nextDark);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextDark ? "dark" : "light");
+    } catch {
+      // ignore storage errors
+    }
+  });
+}
+
+if (window.matchMedia) {
+  const media = window.matchMedia("(prefers-color-scheme: dark)");
+  media.addEventListener("change", (e) => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") return;
+    } catch {
+      // ignore storage errors
+    }
+    applyTheme(e.matches);
+  });
+}
 
 let activeStack = "instantdb";
 let activeSnippet = "run";
